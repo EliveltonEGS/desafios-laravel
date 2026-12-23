@@ -1,0 +1,98 @@
+services:
+  # PHP 8.4 (FPM) — roda todos os projetos Laravel
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    container_name: laravel_app
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - ./projects:/var/www
+      - ./php/local.ini:/usr/local/etc/php/conf.d/local.ini
+    ports:
+      # Servidor de desenvolvimento do Vite (HMR) ao rodar `npm run dev`
+      # em UM projeto por vez. Veja a seção "Assets (Vite)" no README.
+      - "5173:5173"
+    networks:
+      - laravel
+    depends_on:
+      - mysql
+      - redis
+
+  # Nginx — roteia cada subdomínio .localhost para o projeto correto
+  nginx:
+    image: nginx:alpine
+    container_name: laravel_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./projects:/var/www
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - laravel
+    depends_on:
+      - app
+
+  # Banco de dados MySQL 8.4 (LTS)
+  mysql:
+    image: mysql:8.4
+    container_name: laravel_mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: laravel
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - laravel
+
+  # phpMyAdmin — interface web para o MySQL
+  phpmyadmin:
+    image: phpmyadmin:5.2
+    container_name: laravel_phpmyadmin
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      PMA_HOST: mysql
+      UPLOAD_LIMIT: 64M
+    depends_on:
+      - mysql
+    networks:
+      - laravel
+
+  # Redis — cache, sessões e filas
+  redis:
+    image: redis:7-alpine
+    container_name: laravel_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - laravel
+
+  # MailHog — captura todos os e-mails enviados (webmail em :8025)
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: laravel_mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Interface web
+    networks:
+      - laravel
+
+networks:
+  laravel:
+    driver: bridge
+
+volumes:
+  mysql_data:
+    driver: local
